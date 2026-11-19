@@ -2349,7 +2349,7 @@ textarea {
 
 .journal-controls {
   display: grid;
-  grid-template-columns: auto 1fr;
+  grid-template-columns: auto;
   gap: 22px;
   margin-bottom: 20px;
   align-items: start;
@@ -2374,36 +2374,6 @@ textarea {
   border-radius: var(--radius-sm);
   color: var(--text);
   color-scheme: dark;
-}
-
-.mood-row {
-  display: flex;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-
-.mood-btn {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 5px;
-  padding: 10px 6px;
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  color: var(--text-dim);
-  transition: border-color 120ms ease, background 120ms ease, color 120ms ease;
-}
-
-.mood-btn:hover {
-  border-color: var(--border-strong);
-}
-
-.mood-btn.is-active {
-  border-color: var(--accent);
-  background: var(--surface-3);
-  color: var(--text);
 }
 
 .mood-emoji {
@@ -2588,9 +2558,6 @@ textarea {
   .journal-controls {
     grid-template-columns: 1fr;
     gap: 16px;
-  }
-  .mood-row {
-    flex-wrap: wrap;
   }
   .area-header {
     flex-direction: column;

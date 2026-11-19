@@ -20,6 +20,7 @@ at the repo root, run directly:
 ```bash
 node test-api.mjs            # data layer vs simulated RLS backend
 node test-cutover.mjs        # auth gate, hydrate, one-action-one-write, error surfacing
+node test-journal-mood.mjs   # mood selector removed; stored moods survive a save
 node verify-constraints.mjs  # every SQL CHECK accepts every value the app can produce
 node checkrefs.mjs           # unresolved-call heuristic over src/
 node make-icons.mjs          # regenerate public/icon-*.png (PWA icons)
@@ -36,10 +37,11 @@ RLS. Everything else is offline.
 ## jsdom is an undeclared dependency
 
 `test-auth`, `test-cutover`, `test-closed-counts`, `test-events-ui`,
-`test-habits-nav`, `test-imperial`, `test-menu`, `test-no-column` import `jsdom`.
+`test-habits-nav`, `test-imperial`, `test-journal-mood`, `test-menu`,
+`test-no-column` import `jsdom`.
 It is installed but **extraneous** — absent from `package.json` *and* from
 `package-lock.json` (`npm ls jsdom` reports `extraneous`). A clean `npm ci`
-removes it and all eight scripts die with a module-not-found error. Fix with
+removes it and all nine scripts die with a module-not-found error. Fix with
 `npm i -D jsdom`.
 
 ## Test harness coupling (easy to break silently)

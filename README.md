@@ -5,7 +5,7 @@ A single-page React + Vite personal life dashboard with a refined dark theme, ba
 - **Daily** — overview of the viewing date: check-in summary (vibe / stress / energy / weight), habits progress, overdue / today / tomorrow / this-week deadlines, a create-task button, today's journal preview, and the weight trend chart. Tap the check-in card to open the drawer.
 - **Habits** — GitHub-style yearly heatmap, today's 10-habit list with per-habit streaks, and year stats.
 - **Tasks** — per-area task **tables** across 7 life areas, with an All / Events / Tasks filter (counts shown). Each task has Title, Description, Status (To Do / In Progress / Done / Rejected), Area, Created, Modified, Completed, Deadline, and an Event flag. Click any row to open the edit drawer; deadlines turn red when overdue.
-- **Journal** — date-keyed mood + tags + free text, set in a DM Serif Display textarea.
+- **Journal** — date-keyed tags + free text, set in a DM Serif Display textarea. Entries saved before the mood selector was removed still carry a mood, which the daily card and the heatmap tooltip show.
 - **Analytics** — trends across habits, wellbeing and tasks over one shared period (30d / 90d / YTD / All).
 
 ## Setup
@@ -114,7 +114,7 @@ Everything is computed from state already in memory, so there is no query and no
 - **DM Sans** for body, **DM Mono** for numbers and metadata, **DM Serif Display** for the journal textarea.
 - **Per-view accent** — each view container redefines `--accent`, so the many `var(--accent)` rules inside it retheme with no extra selectors. Habits jade, Daily blue, Tasks amber, Journal rose, Analytics violet.
 - **Heatmap** — 53 weeks × 7 days, 5-level intensity scale, hover tooltip with date and `X/10 completed`. Year navigation with prev/next and a Today button.
-- **Journal** — date picker capped at today, 5-level mood selector, area tags that colour up when active, side drawer of past entries.
+- **Journal** — date picker capped at today, area tags that colour up when active, side drawer of past entries. Moods are no longer set in the app; entries saved before the selector was removed keep the mood they stored.
 
 ## Responsive
 

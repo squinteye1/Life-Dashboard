@@ -2171,7 +2171,6 @@ function JournalView({
   today
 }) {
   // Date is now owned by the app — keep local editor state in sync.
-  const [draftMood, setDraftMood] = useState(null);
   const [draftTags, setDraftTags] = useState([]);
   const [draftText, setDraftText] = useState('');
   const [savedAt, setSavedAt] = useState(null);
@@ -2181,17 +2180,14 @@ function JournalView({
   // Year grid behind the presence graph.
   const graphGrid = useMemo(() => buildYearGrid(graphYear), [graphYear]);
 
-  const mood = draftMood;
   const tags = draftTags;
   const text = draftText;
-  const setMood = setDraftMood;
   const setTags = setDraftTags;
   const setText = setDraftText;
 
   // Hydrate from saved entry whenever the date changes.
   useEffect(() => {
     const existing = journalData[viewingDate] || null;
-    setDraftMood(existing?.mood || null);
     setDraftTags(existing?.tags || []);
     setDraftText(existing?.text || '');
     setSavedAt(existing?.savedAt || null);
@@ -2207,7 +2203,10 @@ function JournalView({
 
   const onSave = () => {
     const entry = {
-      mood: draftMood,
+      // The mood selector is gone, but older entries still carry a mood and
+      // the daily card and heatmap tooltip still show it — so carry the
+      // stored value forward instead of erasing it on the next save.
+      mood: journalData[viewingDate]?.mood ?? null,
       tags: draftTags,
       text: draftText.trim(),
       savedAt: Date.now()
@@ -2295,24 +2294,6 @@ function JournalView({
                 setViewingDate(next > today ? today : next);
               }}
             />
-          </div>
-          <div className="journal-mood">
-            <span className="control-label">mood</span>
-            <div className="mood-row">
-              {MOODS.map((m) => (
-                <button
-                  key={m.id}
-                  type="button"
-                  className={`mood-btn ${mood === m.id ? 'is-active' : ''}`}
-                  onClick={() => setMood(m.id)}
-                  aria-label={m.label}
-                  title={m.label}
-                >
-                  <span className="mood-emoji">{m.emoji}</span>
-                  <span className="mood-label">{m.label}</span>
-                </button>
-              ))}
-            </div>
           </div>
         </div>
 
@@ -3576,7 +3557,7 @@ function DailyView({
             <h1 className="section-title-lg">{formatDate(viewingDate)}</h1>
           </div>
           <div className="daily-overview-actions">
-            <input
+            {/* <input
               type="date"
               className="date-input"
               value={viewingDate}
@@ -3587,7 +3568,7 @@ function DailyView({
                 setViewingDate(next > today ? today : next);
               }}
               aria-label="Viewing date"
-            />
+            /> */}
             {!isToday && (
               <button
                 type="button"
