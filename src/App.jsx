@@ -1,9 +1,8 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AREAS,
   AREA_BY_ID,
   GLOBAL_HABITS,
-  HABIT_ACCENT,
   HAWKINS_LEVELS,
   HAWKINS_BY_VALUE,
   HAWKINS_BANDS,
@@ -31,7 +30,9 @@ import {
   Line,
   LineChart,
   BarChart,
-  Bar
+  Bar,
+  ScatterChart,
+  Scatter
 } from 'recharts';
 import {
   kgToLb,
@@ -478,6 +479,7 @@ export default function App() {
             taskData={taskData}
             journalData={journalData}
             weightData={weightData}
+            weightUnit={settings.weightUnit}
             today={today}
           />
         )}
@@ -1195,12 +1197,30 @@ function YearStats({ stats, year }) {
   );
 }
 
-function Stat({ label, value }) {
+function Stat({ label, value, delta, deltaSuffix }) {
   return (
     <div className="stat">
-      <div className="stat-value">{value}</div>
+      <div className="stat-value">
+        {value}
+        {delta !== undefined && <Delta value={delta} suffix={deltaSuffix} />}
+      </div>
       <div className="stat-label">{label}</div>
     </div>
+  );
+}
+
+// The small marker beside a headline number: how it moved against the same
+// length of time immediately before this one. Null means there is nothing to
+// compare against, which is not the same thing as "no change".
+function Delta({ value, suffix = '%' }) {
+  if (value == null) return <span className="analytics-delta is-none">—</span>;
+  const cls = value > 0 ? 'is-up' : value < 0 ? 'is-down' : '';
+  const arrow = value > 0 ? '▲' : value < 0 ? '▼' : '–';
+  return (
+    <span className={`analytics-delta ${cls}`}>
+      {arrow} {Math.abs(value)}
+      {suffix}
+    </span>
   );
 }
 
@@ -2504,6 +2524,142 @@ function groupByWeek(keys) {
   return out;
 }
 
+// Short date for a column heading: "3 Nov". Year is left out on purpose —
+// every column is inside one window, and the tooltip carries the full date.
+function shortDate(key) {
+  const [, m, d] = key.split('-').map(Number);
+  return new Date(2000, m - 1, d).toLocaleDateString(undefined, {
+    month: 'short',
+    day: 'numeric'
+  });
+}
+
+// The columns of the habit matrix.
+//
+// A 30-day window spans one or two months, which is a number rather than a
+// trend, so short windows bucket by week. A year in weekly columns is
+// unreadable, so longer windows bucket by month instead.
+function habitBucketsFor(keys, dayCount) {
+  if (dayCount <= 60) {
+    return [...groupByWeek(keys).entries()].map(([id, weekKeys]) => ({
+      id,
+      label: shortDate(id),
+      keys: weekKeys
+    }));
+  }
+  return [...groupByMonth(keys).entries()].map(([id, monthKeys]) => ({
+    id,
+    label: monthLabel(Number(id.slice(0, 4)), Number(id.slice(5, 7)) - 1),
+    keys: monthKeys
+  }));
+}
+
+// Correlation between two paired series, or null when there is not enough
+// data or one of the series does not move at all.
+function pearson(xs, ys) {
+  const n = Math.min(xs.length, ys.length);
+  if (n < 3) return null;
+  let mx = 0;
+  let my = 0;
+  for (let i = 0; i < n; i++) {
+    mx += xs[i];
+    my += ys[i];
+  }
+  mx /= n;
+  my /= n;
+  let num = 0;
+  let dx = 0;
+  let dy = 0;
+  for (let i = 0; i < n; i++) {
+    const a = xs[i] - mx;
+    const b = ys[i] - my;
+    num += a * b;
+    dx += a * a;
+    dy += b * b;
+  }
+  const den = Math.sqrt(dx * dy);
+  return den === 0 ? null : num / den;
+}
+
+// Percentage change between two numbers. Null when there is no baseline, so
+// the UI can say "nothing to compare against" rather than inventing a number.
+function deltaPct(now, before) {
+  if (now == null || before == null) return null;
+  if (before === 0) return now === 0 ? 0 : null;
+  return Math.round(((now - before) / before) * 100);
+}
+
+// Everything the headline strip reports, measured over one window. The same
+// function runs over the current window and the one before it, so the two are
+// always measured the same way.
+function windowSummary({ windowKeys, habitData, habitTotal, dailyData, journalData, tasks }) {
+  if (!windowKeys.length) {
+    return {
+      days: 0,
+      habitCompletions: 0,
+      perfectDays: 0,
+      activeDays: 0,
+      checkIns: 0,
+      daysWritten: 0,
+      tasksDone: 0,
+      onTimeRate: null
+    };
+  }
+
+  let habitCompletions = 0;
+  let perfectDays = 0;
+  let activeDays = 0;
+  let checkIns = 0;
+  let daysWritten = 0;
+  for (const k of windowKeys) {
+    const n = countCompleted(habitData[k]);
+    habitCompletions += n;
+    if (n > 0) activeDays += 1;
+    if (habitTotal > 0 && n >= habitTotal) perfectDays += 1;
+    const e = dailyData[k];
+    if (e && (e.vibe != null || e.stress != null || e.energy != null)) checkIns += 1;
+    if (hasJournalEntry(journalData, k)) daysWritten += 1;
+  }
+
+  const from = windowKeys[0];
+  const to = windowKeys[windowKeys.length - 1];
+  let tasksDone = 0;
+  let withDeadline = 0;
+  let onTime = 0;
+  for (const t of tasks) {
+    if (t.status !== 'done' || t.completedAt == null) continue;
+    const k = todayKey(new Date(t.completedAt));
+    if (k < from || k > to) continue;
+    tasksDone += 1;
+    if (t.deadlineAt != null) {
+      withDeadline += 1;
+      if (t.completedAt <= t.deadlineAt) onTime += 1;
+    }
+  }
+
+  return {
+    days: windowKeys.length,
+    habitCompletions,
+    perfectDays,
+    activeDays,
+    checkIns,
+    daysWritten,
+    tasksDone,
+    onTimeRate: withDeadline ? Math.round((onTime / withDeadline) * 100) : null
+  };
+}
+
+// One day in a single line: "Mon, 3 Nov 2026 · Courage · 9/10 habits ·
+// stress 2 · energy 9".
+function describeDay(d, habitTotal) {
+  const bits = [];
+  if (d.level) bits.push(d.level.name);
+  if (habitTotal) bits.push(`${d.habits}/${habitTotal} habits`);
+  if (d.stress != null) bits.push(`stress ${d.stress}`);
+  if (d.energy != null) bits.push(`energy ${d.energy}`);
+  return `${formatDate(d.key)} · ${bits.join(' · ')}`;
+}
+
 function AnalyticsView({
   habitData,
   habits,
@@ -2511,9 +2667,10 @@ function AnalyticsView({
   taskData,
   journalData,
   weightData,
+  weightUnit,
   today
 }) {
-  const [period, setPeriod] = useState('90d');
+  const [period, setPeriod] = useState('30d');
 
   // Every task across every area, tagged with its area where the row lacks one.
   const allTasks = useMemo(() => {
@@ -2548,31 +2705,56 @@ function AnalyticsView({
 
   const dayCount = keys.length;
 
+  // The window immediately before this one, the same length. Every headline
+  // number is compared against it, because a raw total cannot say whether
+  // things are getting better. "All" has no previous window, so it gets none.
+  const prevKeys = useMemo(() => {
+    if (period === 'all' || !keys.length) return [];
+    const out = [];
+    let k = addDays(startKey, -1);
+    while (out.length < keys.length) {
+      out.push(k);
+      k = addDays(k, -1);
+      if (out.length > 2000) break;
+    }
+    return out.reverse();
+  }, [period, keys.length, startKey]);
+
+  const summary = useMemo(
+    () =>
+      windowSummary({
+        windowKeys: keys,
+        habitData,
+        habitTotal: habits.length,
+        dailyData,
+        journalData,
+        tasks: allTasks
+      }),
+    [keys, habitData, habits.length, dailyData, journalData, allTasks]
+  );
+
+  const prevSummary = useMemo(
+    () =>
+      prevKeys.length
+        ? windowSummary({
+            windowKeys: prevKeys,
+            habitData,
+            habitTotal: habits.length,
+            dailyData,
+            journalData,
+            tasks: allTasks
+          })
+        : null,
+    [prevKeys, habitData, habits.length, dailyData, journalData, allTasks]
+  );
+
   // ---- Habits -------------------------------------------------------------
 
   const habitTotal = habits.length;
 
-  const monthly = useMemo(() => {
-    const byMonth = groupByMonth(keys);
-    return [...byMonth.entries()].map(([month, monthKeys]) => {
-      let completions = 0;
-      let activeDays = 0;
-      for (const k of monthKeys) {
-        const n = countCompleted(habitData[k]);
-        completions += n;
-        if (n > 0) activeDays += 1;
-      }
-      const denom = habitTotal * monthKeys.length;
-      return {
-        month,
-        label: monthLabel(Number(month.slice(0, 4)), Number(month.slice(5, 7)) - 1),
-        pct: denom > 0 ? Math.round((completions / denom) * 100) : 0,
-        completions,
-        activeDays,
-        days: monthKeys.length
-      };
-    });
-  }, [keys, habitData, habitTotal]);
+  // The columns of the matrix: weeks for a short window, months for a long
+  // one, so every period shows a trend rather than a single number.
+  const habitBuckets = useMemo(() => habitBucketsFor(keys, dayCount), [keys, dayCount]);
 
   const habitRows = useMemo(() => {
     const half = Math.max(1, Math.floor(dayCount / 2));
@@ -2595,24 +2777,31 @@ function AnalyticsView({
           best: streakWithin(habitData, h.id, keys),
           // Rounded so a 1-day difference in a short window does not read as
           // a dramatic swing.
-          trend: Math.round((after - before) * 100)
+          trend: Math.round((after - before) * 100),
+          // One cell per bucket: the share of that bucket's days the habit
+          // was kept.
+          cells: habitBuckets.map((b) => {
+            const d = b.keys.filter((k) => habitData[k]?.[h.id]).length;
+            return {
+              id: b.id,
+              label: b.label,
+              done: d,
+              days: b.keys.length,
+              pct: b.keys.length ? Math.round((d / b.keys.length) * 100) : 0
+            };
+          })
         };
       })
       .sort((a, b) => b.pct - a.pct);
-  }, [habits, keys, habitData, dayCount, today]);
+  }, [habits, keys, habitData, dayCount, today, habitBuckets]);
 
-  const habitTotals = useMemo(() => {
-    let completions = 0;
-    let perfectDays = 0;
-    let activeDays = 0;
-    for (const k of keys) {
-      const n = countCompleted(habitData[k]);
-      completions += n;
-      if (n > 0) activeDays += 1;
-      if (habitTotal > 0 && n >= habitTotal) perfectDays += 1;
-    }
-    return { completions, perfectDays, activeDays };
-  }, [keys, habitData, habitTotal]);
+  // One line above the matrix: how many habits are carrying their weight, and
+  // which one is dragging the set down.
+  const habitHeadline = useMemo(() => {
+    if (!habitRows.length) return null;
+    const strong = habitRows.filter((r) => r.pct >= 60).length;
+    return { strong, total: habitRows.length, weakest: habitRows[habitRows.length - 1] };
+  }, [habitRows]);
 
   // ---- Wellbeing ----------------------------------------------------------
 
@@ -2645,25 +2834,111 @@ function AnalyticsView({
     return out;
   }, [keys, dailyData]);
 
-  // Stress and energy share one 1-10 axis because the relationship between
-  // them is the interesting part, and that is only visible when they are
-  // plotted against each other.
-  const wellbeingSeries = useMemo(
+  // Seven-day trailing mean, so one bad day does not look like a trend.
+  // Unlogged days are skipped rather than counted as zero.
+  const wellbeingMean = useMemo(() => {
+    const WINDOW = 7;
+    const out = [];
+    for (let i = 0; i < keys.length; i++) {
+      const from = Math.max(0, i - WINDOW + 1);
+      let sSum = 0;
+      let sN = 0;
+      let eSum = 0;
+      let eN = 0;
+      for (let j = from; j <= i; j++) {
+        const e = dailyData[keys[j]];
+        if (!e) continue;
+        if (e.stress != null) {
+          sSum += e.stress;
+          sN += 1;
+        }
+        if (e.energy != null) {
+          eSum += e.energy;
+          eN += 1;
+        }
+      }
+      out.push({
+        key: keys[i],
+        stress: sN >= 2 ? sSum / sN : null,
+        energy: eN >= 2 ? eSum / eN : null
+      });
+    }
+    return out;
+  }, [keys, dailyData]);
+
+  // Raw values and the smoothed line on one chart.
+  const wellbeingChart = useMemo(
     () =>
-      keys.map((k) => ({
+      keys.map((k, i) => ({
         key: k,
         stress: dailyData[k]?.stress ?? null,
-        energy: dailyData[k]?.energy ?? null
+        energy: dailyData[k]?.energy ?? null,
+        stressAvg: wellbeingMean[i]?.stress ?? null,
+        energyAvg: wellbeingMean[i]?.energy ?? null
       })),
-    [keys, dailyData]
+    [keys, dailyData, wellbeingMean]
   );
+
+  // The same two numbers against each other, with the correlation that says
+  // whether they really move together.
+  const stressEnergy = useMemo(() => {
+    const pts = [];
+    for (const k of keys) {
+      const e = dailyData[k];
+      if (!e || e.stress == null || e.energy == null) continue;
+      pts.push({ key: k, stress: e.stress, energy: e.energy });
+    }
+    return {
+      pts,
+      paired: pts.length,
+      r: pearson(
+        pts.map((p) => p.stress),
+        pts.map((p) => p.energy)
+      )
+    };
+  }, [keys, dailyData]);
+
+  // Which day of the week is hardest. Seven averages answer "when am I
+  // worst" far better than a line chart does.
+  const weekdayAverages = useMemo(() => {
+    const names = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+    const buckets = names.map(() => ({ stress: [], energy: [] }));
+    for (const k of keys) {
+      const e = dailyData[k];
+      if (!e) continue;
+      const dow = (dateFromKey(k).getDay() + 6) % 7;
+      if (e.stress != null) buckets[dow].stress.push(e.stress);
+      if (e.energy != null) buckets[dow].energy.push(e.energy);
+    }
+    return buckets.map((b, i) => ({
+      day: names[i],
+      n: b.stress.length + b.energy.length,
+      stress: b.stress.length ? b.stress.reduce((a, c) => a + c, 0) / b.stress.length : null,
+      energy: b.energy.length ? b.energy.reduce((a, c) => a + c, 0) / b.energy.length : null
+    }));
+  }, [keys, dailyData]);
+
+  // Median level per week: the trend the level histogram cannot show.
+  const levelTrend = useMemo(() => {
+    return [...groupByWeek(keys).entries()].map(([week, weekKeys]) => {
+      const ranks = weekKeys.map((k) => vibeRankFor(k, dailyData)).filter((r) => r != null);
+      const median = medianOf(ranks);
+      return {
+        week,
+        label: shortDate(week),
+        days: weekKeys.length,
+        logged: ranks.length,
+        median,
+        level: levelForRank(median)
+      };
+    });
+  }, [keys, dailyData]);
 
   const wellbeingAverages = useMemo(() => {
     let stressSum = 0;
     let stressN = 0;
     let energySum = 0;
     let energyN = 0;
-    let logged = 0;
     for (const k of keys) {
       const e = dailyData[k];
       if (!e) continue;
@@ -2675,10 +2950,8 @@ function AnalyticsView({
         energySum += e.energy;
         energyN += 1;
       }
-      if (e.vibe != null || e.stress != null || e.energy != null) logged += 1;
     }
     return {
-      logged,
       stress: stressN ? stressSum / stressN : null,
       energy: energyN ? energySum / energyN : null
     };
@@ -2706,20 +2979,38 @@ function AnalyticsView({
       }
     }
 
-    const chart = [...weeks.keys()]
-      .sort()
-      .map((w) => ({
-        week: w,
-        label: monthLabel(Number(w.slice(0, 4)), Number(w.slice(5, 7)) - 1),
-        created: createdByWeek.get(w) || 0,
-        completed: doneByWeek.get(w) || 0
-      }));
+    // Created and completed per week, plus what was still open at the end of
+    // each week. The backlog line is the honest question behind "am I keeping
+    // up": more created than completed means the list is growing.
+    const chart = [...weeks.entries()]
+      .sort((a, b) => (a[0] < b[0] ? -1 : 1))
+      .map(([w, weekKeys]) => {
+        const end = weekKeys[weekKeys.length - 1];
+        const endMs = dateFromKey(end).getTime() + 86399999;
+        let openAt = 0;
+        for (const t of allTasks) {
+          if (t.createdAt == null || t.createdAt > endMs) continue;
+          if (t.status === 'rejected') continue;
+          if (t.status === 'done' && t.completedAt != null && t.completedAt <= endMs) continue;
+          openAt += 1;
+        }
+        return {
+          week: w,
+          label: shortDate(w),
+          created: createdByWeek.get(w) || 0,
+          completed: doneByWeek.get(w) || 0,
+          open: openAt
+        };
+      });
 
     let open = 0;
     let overdue = 0;
     let doneInWindow = 0;
     let withDeadline = 0;
     let onTime = 0;
+    const cycleDays = [];
+    const leadDays = [];
+    const overdueList = [];
     for (const t of allTasks) {
       if (t.status === 'done') {
         const k = t.completedAt != null ? todayKey(new Date(t.completedAt)) : null;
@@ -2729,6 +3020,10 @@ function AnalyticsView({
             withDeadline += 1;
             if (t.completedAt <= t.deadlineAt) onTime += 1;
           }
+          if (t.createdAt != null) {
+            const d = Math.round((t.completedAt - t.createdAt) / 86400000);
+            if (d >= 0) cycleDays.push(d);
+          }
         }
         continue;
       }
@@ -2736,53 +3031,53 @@ function AnalyticsView({
       open += 1;
       if (t.deadlineAt != null) {
         const dk = todayKey(new Date(t.deadlineAt));
-        if (dk < today) overdue += 1;
+        if (dk < today) {
+          overdue += 1;
+          overdueList.push({
+            id: t.id,
+            title: t.title,
+            area: AREA_BY_ID[t.areaId]?.name,
+            daysLate: daysBetween(dk, today)
+          });
+        }
+        if (t.createdAt != null) {
+          const d = Math.round((t.deadlineAt - t.createdAt) / 86400000);
+          if (d >= 0) leadDays.push(d);
+        }
       }
     }
+
+    // Which life area is actually getting the work, and what is on the books.
+    const byArea = AREAS.map((a) => {
+      const inArea = allTasks.filter((t) => t.areaId === a.id);
+      const done = inArea.filter((t) => t.status === 'done').length;
+      const stillOpen = inArea.filter((t) => t.status !== 'done' && t.status !== 'rejected').length;
+      return {
+        area: a,
+        done,
+        open: stillOpen,
+        pct: done + stillOpen ? Math.round((done / (done + stillOpen)) * 100) : 0
+      };
+    });
+
+    const statusMix = TASK_STATUS.map((s) => ({
+      ...s,
+      count: allTasks.filter((t) => t.status === s.id).length
+    }));
 
     return {
       chart,
       open,
       overdue,
       doneInWindow,
-      onTimeRate: withDeadline ? Math.round((onTime / withDeadline) * 100) : null
+      onTimeRate: withDeadline ? Math.round((onTime / withDeadline) * 100) : null,
+      cycleDays: medianOf(cycleDays),
+      leadDays: medianOf(leadDays),
+      byArea,
+      statusMix,
+      overdueList: overdueList.sort((a, b) => b.daysLate - a.daysLate).slice(0, 5)
     };
   }, [allTasks, keys, startKey, today]);
-
-  // ---- Habit vs vibe ------------------------------------------------------
-
-  // Compares the *median rank* of vibe on days a habit was kept against days
-  // it was not. Median of ranks is valid for an ordinal scale; a mean of the
-  // raw 20-700 values would not be. Sample floors are enforced, because a
-  // split of 3 vs 2 days will "prove" anything.
-  const correlations = useMemo(() => {
-    const MIN_GROUP = 5;
-    return habits
-      .map((h) => {
-        const onRanks = [];
-        const offRanks = [];
-        for (const k of keys) {
-          const rank = vibeRankFor(k, dailyData);
-          if (rank == null) continue;
-          if (habitData[k]?.[h.id]) onRanks.push(rank);
-          else offRanks.push(rank);
-        }
-        const onMedian = medianOf(onRanks);
-        const offMedian = medianOf(offRanks);
-        const enough = onRanks.length >= MIN_GROUP && offRanks.length >= MIN_GROUP;
-        return {
-          habit: h,
-          onDays: onRanks.length,
-          offDays: offRanks.length,
-          onLevel: levelForRank(onMedian),
-          offLevel: levelForRank(offMedian),
-          delta: enough ? onMedian - offMedian : null,
-          enough
-        };
-      })
-      .filter((r) => r.enough || (r.onDays > 0 && r.offDays > 0))
-      .sort((a, b) => (b.delta ?? -99) - (a.delta ?? -99));
-  }, [habits, keys, habitData, dailyData]);
 
   // ---- Zone streaks ---------------------------------------------------------
 
@@ -2817,51 +3112,81 @@ function AnalyticsView({
     });
   }, [keys, dailyData]);
 
-  // ---- Dose-response -------------------------------------------------------
+  // ---- Consistency ---------------------------------------------------------
 
-  // Buckets by how many habits were kept, then reports the median vibe level
-  // in each. Deliberately not the per-habit binary split below: collapsing
-  // "1 habit" and "9 habits" into one bucket discards the dose, and a smooth
-  // monotonic gradient across four buckets is much harder to produce by
-  // chance than any single habit's either/or comparison.
-  const doseResponse = useMemo(() => {
-    const BUCKETS = [
-      { id: '0', label: '0', test: (n) => n === 0 },
-      { id: '1-2', label: '1–2', test: (n) => n >= 1 && n <= 2 },
-      { id: '3-5', label: '3–5', test: (n) => n >= 3 && n <= 5 },
-      { id: '6+', label: '6+', test: (n) => n >= 6 }
-    ];
-    const rows = BUCKETS.map((b) => ({ ...b, ranks: [], days: 0 }));
+  // Longest run of days with an entry, and the run still alive at the end of
+  // the window.
+  const journalStreaks = useMemo(() => {
+    let best = 0;
+    let run = 0;
     for (const k of keys) {
-      const rank = vibeRankFor(k, dailyData);
-      const bucket = rows.find((r) => r.test(countCompleted(habitData[k])));
-      if (!bucket) continue;
-      bucket.days += 1;
-      if (rank != null) bucket.ranks.push(rank);
+      if (hasJournalEntry(journalData, k)) {
+        run += 1;
+        if (run > best) best = run;
+      } else {
+        run = 0;
+      }
     }
-    return rows.map((b) => {
-      const median = medianOf(b.ranks);
-      return {
-        id: b.id,
-        label: b.label,
-        days: b.days,
-        paired: b.ranks.length,
-        median,
-        level: levelForRank(median)
-      };
-    });
-  }, [keys, habitData, dailyData]);
+    let current = 0;
+    for (let i = keys.length - 1; i >= 0; i--) {
+      if (!hasJournalEntry(journalData, keys[i])) break;
+      current += 1;
+    }
+    return { current, best };
+  }, [keys, journalData]);
 
-  // Only report a gradient if it actually climbs and the endpoints have real
-  // support. Otherwise this is noise and the card says so instead.
-  const doseSignal = useMemo(() => {
-    const usable = doseResponse.filter((r) => r.median != null && r.days >= 3);
-    if (usable.length < 2) return null;
-    const steps = usable[usable.length - 1].median - usable[0].median;
-    return { steps, monotonic: steps > 0, rows: usable };
-  }, [doseResponse]);
+  // The best and the hardest day of the window. Scored on level first and
+  // habits second: one line each is worth more than a table of averages.
+  const highlights = useMemo(() => {
+    const days = [];
+    for (const k of keys) {
+      const e = dailyData[k];
+      const habits = countCompleted(habitData[k]);
+      if (!e && !habits) continue;
+      const rank = vibeRankFor(k, dailyData);
+      days.push({
+        key: k,
+        level: vibeFor(k, dailyData),
+        habits,
+        energy: e?.energy ?? null,
+        stress: e?.stress ?? null,
+        score: (rank ?? 0) * 10 + habits * 2 + (e?.energy ?? 0) - (e?.stress ?? 0) / 2
+      });
+    }
+    if (!days.length) return null;
+    let best = days[0];
+    let worst = days[0];
+    for (const d of days) {
+      if (d.score > best.score) best = d;
+      if (d.score < worst.score) worst = d;
+    }
+    return { best, worst };
+  }, [keys, dailyData, habitData]);
 
-  const thinData = dayCount > 0 && habitTotals.activeDays < 14;
+  // ---- Weight --------------------------------------------------------------
+
+  // The weight data was already loaded and never charted here. Everything is
+  // stored in kg; only the display unit changes.
+  const weightStats = useMemo(() => {
+    const inWindow = new Set(keys);
+    const series = weightSeries(weightData).filter((p) => inWindow.has(p.key));
+    if (!series.length) return null;
+    const values = series.map((p) => p.kg);
+    const mean = rollingMean(series);
+    const meanByKey = new Map(mean.map((m) => [m.key, m.mean]));
+    return {
+      chart: series.map((p) => ({ key: p.key, kg: p.kg, mean: meanByKey.get(p.key) ?? null })),
+      latest: values[values.length - 1],
+      change: series.length > 1 ? values[values.length - 1] - values[0] : null,
+      rate: weeklyRate(series),
+      min: Math.min(...values),
+      max: Math.max(...values),
+      readings: series.length,
+      domain: [Math.min(...values) - 1, Math.max(...values) + 1]
+    };
+  }, [keys, weightData]);
+
+  const thinData = dayCount > 0 && summary.activeDays < 14;
 
   // Full-year grid for the level heatmap. The 20-700 values are exponential
   // (~1.24x per level), so a linear axis would squeeze the entire range people
@@ -2912,25 +3237,57 @@ function AnalyticsView({
 
       {thinData && (
         <p className="analytics-note">
-          Only {habitTotals.activeDays} days with habits logged in this window.
+          Only {summary.activeDays} days with habits logged in this window.
           Trends below are directional at best — widen the period if you can.
         </p>
       )}
 
-      {/* Headline strip */}
+      {/* Headline strip. Every number carries its change against the same
+          length of time immediately before this window. */}
       <div className="analytics-stats">
-        <Stat label="Habit completions" value={habitTotals.completions.toLocaleString()} />
-        <Stat label="Perfect days" value={habitTotals.perfectDays.toLocaleString()} />
-        <Stat label="Check-ins" value={wellbeingAverages.logged.toLocaleString()} />
+        <Stat
+          label="Habit completions"
+          value={summary.habitCompletions.toLocaleString()}
+          delta={deltaPct(summary.habitCompletions, prevSummary?.habitCompletions)}
+        />
+        <Stat
+          label="Perfect days"
+          value={summary.perfectDays.toLocaleString()}
+          delta={deltaPct(summary.perfectDays, prevSummary?.perfectDays)}
+        />
+        <Stat
+          label="Check-ins"
+          value={summary.checkIns.toLocaleString()}
+          delta={deltaPct(summary.checkIns, prevSummary?.checkIns)}
+        />
+        <Stat
+          label="Days written"
+          value={summary.daysWritten.toLocaleString()}
+          delta={deltaPct(summary.daysWritten, prevSummary?.daysWritten)}
+        />
         <Stat
           label="Tasks done"
-          value={taskStats.doneInWindow.toLocaleString()}
+          value={summary.tasksDone.toLocaleString()}
+          delta={deltaPct(summary.tasksDone, prevSummary?.tasksDone)}
         />
         <Stat
           label="On time"
-          value={taskStats.onTimeRate == null ? '—' : `${taskStats.onTimeRate}%`}
+          value={summary.onTimeRate == null ? '—' : `${summary.onTimeRate}%`}
+          delta={
+            summary.onTimeRate == null || prevSummary?.onTimeRate == null
+              ? null
+              : summary.onTimeRate - prevSummary.onTimeRate
+          }
+          deltaSuffix=" pts"
         />
       </div>
+
+      {prevSummary && (
+        <p className="analytics-compare">
+          Deltas compare the last {dayCount} days with the {dayCount} days before
+          them.
+        </p>
+      )}
 
       {/* ---- Zone streaks + level heatmap ---- */}
       <section className="analytics-card">
@@ -3005,127 +3362,121 @@ function AnalyticsView({
           <span className="analytics-card-sub">
             {habitTotal > 0
               ? `${Math.round(
-                  (habitTotals.completions / (habitTotal * Math.max(1, dayCount))) * 100
+                  (summary.habitCompletions / (habitTotal * Math.max(1, dayCount))) * 100
                 )}% average`
               : '—'}
           </span>
         </header>
 
-        {monthly.length > 1 ? (
-          <div className="analytics-months">
-            {monthly.map((m) => (
-              <div key={m.month} className="analytics-month">
-                <div className="analytics-month-track">
-                  <div
-                    className="analytics-month-fill"
-                    style={{ height: `${Math.max(2, m.pct)}%` }}
-                    title={`${m.label}: ${m.pct}% · ${m.completions} completions`}
-                  />
-                </div>
-                <div className="analytics-month-value">{m.pct}%</div>
-                <div className="analytics-month-label">{m.label}</div>
-              </div>
-            ))}
-          </div>
-        ) : (
-          <p className="analytics-note">
-            Needs more than one month in range to show a trend.
+        {habitHeadline && (
+          <p className="analytics-habit-headline">
+            {habitHeadline.strong} of {habitHeadline.total} habits above 60%
+            {habitHeadline.weakest
+              ? ` · ${habitHeadline.weakest.habit.name} lowest at ${habitHeadline.weakest.pct}%`
+              : ''}
           </p>
         )}
 
-        <div className="analytics-habit-list">
-          {habitRows.map((r) => (
-            <div key={r.habit.id} className="analytics-habit-row">
-              <span className="analytics-habit-name">{r.habit.name}</span>
-              <span className="analytics-habit-bar">
-                <span
-                  className="analytics-habit-fill"
-                  style={{ width: `${r.pct}%`, background: HABIT_ACCENT }}
-                />
-              </span>
-              <span className="analytics-habit-pct">{r.pct}%</span>
-              <span
-                className={`analytics-habit-trend ${
-                  r.trend > 0 ? 'is-up' : r.trend < 0 ? 'is-down' : ''
-                }`}
-              >
-                {r.trend > 0 ? `▲ ${r.trend}` : r.trend < 0 ? `▼ ${Math.abs(r.trend)}` : '–'}
-              </span>
-              <span className="analytics-habit-streak" title="Current / best streak in range">
-                {r.current}/{r.best}d
-              </span>
-            </div>
-          ))}
-        </div>
-      </section>
+        {/* One row per habit, one column per week or month. Each cell is the
+            share of that bucket's days the habit was kept. */}
+        {habitBuckets.length > 0 && (
+          <div className="analytics-habit-scroll">
+            <div
+              className="analytics-habit-matrix"
+              style={{ '--matrix-cols': habitBuckets.length }}
+            >
+              <span className="analytics-habit-matrix-corner">habit</span>
+              {habitBuckets.map((b) => (
+                <span key={b.id} className="analytics-habit-matrix-col">
+                  {b.label}
+                </span>
+              ))}
+              <span className="analytics-habit-matrix-col is-end">streak</span>
 
-      {/* ---- Dose-response ---- */}
-      <section className="analytics-card">
-        <header className="analytics-card-head">
-          <span className="control-label">Habits vs level</span>
-          <span className="analytics-card-sub">median level by habits kept</span>
-        </header>
-
-        {doseSignal ? (
-          <>
-            <p className="analytics-dose-headline">
-              {doseSignal.monotonic ? (
-                <>
-                  Keeping more habits tracks with a{' '}
-                  <strong style={{ color: levelForRank(doseSignal.rows[doseSignal.rows.length - 1].median)?.color }}>
-                    higher
-                  </strong>{' '}
-                  level — about {doseSignal.steps} step
-                  {doseSignal.steps === 1 ? '' : 's'} across the range.
-                </>
-              ) : (
-                <>No clear gradient in this window — the buckets do not climb.</>
-              )}
-            </p>
-
-            <div className="analytics-dose">
-              {doseResponse.map((r) => (
-                <div key={r.id} className="analytics-dose-row">
-                  <span className="analytics-dose-bucket">{r.label}</span>
-                  <span className="analytics-dose-track">
-                    {/* Height encodes the median level's rank within the 17
-                        stages, so "higher" is literally higher on the chart. */}
+              {habitRows.map((r) => (
+                <Fragment key={r.habit.id}>
+                  <span className="analytics-habit-name" title={r.habit.note}>
+                    {r.habit.name}
+                    <span className="analytics-habit-name-pct">{r.pct}%</span>
                     <span
-                      className="analytics-dose-bar"
-                      style={{
-                        height: r.median == null ? 2 : `${Math.max(6, ((r.median + 1) / 17) * 100)}%`,
-                        background: r.level ? r.level.color : 'var(--surface-3)'
-                      }}
-                    />
+                      className={`analytics-habit-trend ${
+                        r.trend > 0 ? 'is-up' : r.trend < 0 ? 'is-down' : ''
+                      }`}
+                    >
+                      {r.trend > 0 ? `▲ ${r.trend}` : r.trend < 0 ? `▼ ${Math.abs(r.trend)}` : '–'}
+                    </span>
                   </span>
-                  <span className="analytics-dose-level">
-                    {r.level ? r.level.name : '—'}
+                  {r.cells.map((c) => (
+                    <span
+                      key={c.id}
+                      className="analytics-habit-cell"
+                      style={{ '--fill': `${Math.max(4, c.pct)}%` }}
+                      title={`${r.habit.name} · ${c.label}: ${c.done} of ${c.days} days (${c.pct}%)`}
+                    >
+                      {c.pct}
+                    </span>
+                  ))}
+                  <span
+                    className="analytics-habit-streak"
+                    title="Current / best streak in range"
+                  >
+                    {r.current}/{r.best}d
                   </span>
-                  <span className="analytics-dose-days">{r.days}d</span>
-                </div>
+                </Fragment>
               ))}
             </div>
-            <p className="analytics-explain">
-              Buckets every day by how many habits you kept, then takes the
-              median level in each. A smooth climb is harder to hit by accident
-              than any single habit's yes/no split, because it uses the dose —
-              days with 9 habits are not the same as days with 1. Buckets need 3+
-              days before the count is shown as meaningful.
-            </p>
-          </>
-        ) : (
-          <p className="analytics-note">
-            Not enough paired habit and vibe data in this window yet. Widen the
-            period, or log a few more days.
-          </p>
+          </div>
         )}
+        <p className="analytics-explain">
+          Each cell is the share of that {dayCount > 60 ? 'month' : 'week'}'s
+          days you kept the habit. Short windows break into weeks so there is
+          always a trend to read; longer windows break into months.
+        </p>
+      </section>
+
+      {/* ---- Consistency ---- */}
+      <section className="analytics-card">
+        <header className="analytics-card-head">
+          <span className="control-label">Consistency</span>
+          <span className="analytics-card-sub">
+            {summary.checkIns} check-ins · {summary.daysWritten} written
+          </span>
+        </header>
+
+        <div className="analytics-averages">
+          <Stat label="Days written" value={`${summary.daysWritten}/${dayCount}`} />
+          <Stat label="Days checked in" value={`${summary.checkIns}/${dayCount}`} />
+          <Stat label="Longest write streak" value={`${journalStreaks.best}d`} />
+          <Stat label="Current write streak" value={`${journalStreaks.current}d`} />
+        </div>
+
+        {highlights && (
+          <div className="analytics-highlights">
+            <div className="analytics-highlight">
+              <span className="analytics-highlight-tag is-best">Best day</span>
+              <span className="analytics-highlight-body">
+                {describeDay(highlights.best, habitTotal)}
+              </span>
+            </div>
+            <div className="analytics-highlight">
+              <span className="analytics-highlight-tag is-worst">Hardest day</span>
+              <span className="analytics-highlight-body">
+                {describeDay(highlights.worst, habitTotal)}
+              </span>
+            </div>
+          </div>
+        )}
+        <p className="analytics-explain">
+          A day counts as written if it has a journal entry. The best and hardest
+          day are scored on level first, then habits kept, then energy.
+        </p>
       </section>
 
       {/* Wellbeing */}
       <section className="analytics-card">
         <header className="analytics-card-head">
           <span className="control-label">Vibe, stress &amp; energy</span>
-          <span className="analytics-card-sub">{wellbeingAverages.logged} check-ins</span>
+          <span className="analytics-card-sub">{summary.checkIns} check-ins</span>
         </header>
 
         {/* Bands first: three numbers that stay readable at any sample size. */}
@@ -3152,30 +3503,30 @@ function AnalyticsView({
             <p className="analytics-explain">
               Vibe is an ordinal scale of 17 named stages, so it is counted by
               level rather than averaged — a mean across those stages would not
-              mean anything.
+              mean anything. The weekly median is the trend behind the level
+              heatmap above.
             </p>
-            <div className="analytics-levels">
-              {vibeLevels.rows.map((r) => (
-                <div key={r.value} className="analytics-level">
-                  <span
-                    className="analytics-level-dot"
-                    style={{ background: r.level.color }}
-                    aria-hidden="true"
-                  />
-                  <span className="analytics-level-name">{r.level.name}</span>
-                  <span className="analytics-level-track">
-                    <span
-                      className="analytics-level-fill"
-                      style={{
-                        width: `${Math.round((r.count / vibeLevels.total) * 100)}%`,
-                        background: r.level.color
-                      }}
-                    />
-                  </span>
-                  <span className="analytics-level-count">{r.count}</span>
-                </div>
-              ))}
-            </div>
+            {levelTrend.filter((w) => w.logged > 0).length > 1 && (
+              <div className="analytics-leveltrend">
+                {levelTrend
+                  .filter((w) => w.logged > 0)
+                  .map((w) => (
+                    <div key={w.week} className="analytics-leveltrend-col">
+                      <div className="analytics-leveltrend-track">
+                        <div
+                          className="analytics-leveltrend-bar"
+                          style={{
+                            height: w.median == null ? 2 : `${Math.max(6, ((w.median + 1) / 17) * 100)}%`,
+                            background: w.level ? w.level.color : 'var(--surface-3)'
+                          }}
+                          title={`Week of ${w.label}: ${w.level ? w.level.name : '—'} (${w.logged} of ${w.days} days logged)`}
+                        />
+                      </div>
+                      <div className="analytics-leveltrend-label">{w.label}</div>
+                    </div>
+                  ))}
+              </div>
+            )}
           </>
         )}
 
@@ -3195,13 +3546,16 @@ function AnalyticsView({
                 ENERGY_LABELS
               )}`}
             />
+            <Stat label="Days checked in" value={`${summary.checkIns}/${dayCount}`} />
           </div>
         )}
 
-        {/* One shared axis — the inverse relationship is the point. */}
+        {/* One shared axis — the inverse relationship is the point. The faint
+            line is each reading; the solid one is the 7-day average, so one
+            bad day does not read as a trend. */}
         <div className="analytics-chart">
           <ResponsiveContainer width="100%" height={200}>
-            <LineChart data={wellbeingSeries} margin={{ top: 8, right: 8, bottom: 0, left: -18 }}>
+            <LineChart data={wellbeingChart} margin={{ top: 8, right: 8, bottom: 0, left: -18 }}>
               <CartesianGrid stroke="var(--border)" vertical={false} />
               <XAxis
                 dataKey="key"
@@ -3218,13 +3572,31 @@ function AnalyticsView({
                 type="monotone"
                 dataKey="energy"
                 stroke="var(--accent-journal)"
-                strokeWidth={2}
+                strokeWidth={1}
+                strokeOpacity={0.3}
                 dot={false}
                 connectNulls
               />
               <Line
                 type="monotone"
                 dataKey="stress"
+                stroke="var(--accent-areas)"
+                strokeWidth={1}
+                strokeOpacity={0.3}
+                dot={false}
+                connectNulls
+              />
+              <Line
+                type="monotone"
+                dataKey="energyAvg"
+                stroke="var(--accent-journal)"
+                strokeWidth={2}
+                dot={false}
+                connectNulls
+              />
+              <Line
+                type="monotone"
+                dataKey="stressAvg"
                 stroke="var(--accent-areas)"
                 strokeWidth={2}
                 dot={false}
@@ -3238,6 +3610,69 @@ function AnalyticsView({
           energy
           <span className="analytics-legend-key" style={{ background: 'var(--accent-areas)' }} />
           stress
+          <span className="analytics-legend-note">bold line is the 7-day average</span>
+        </p>
+
+        {/* The same two numbers against each other. */}
+        {stressEnergy.paired >= 5 && (
+          <>
+            <div className="analytics-chart">
+              <ResponsiveContainer width="100%" height={200}>
+                <ScatterChart margin={{ top: 8, right: 8, bottom: 0, left: -18 }}>
+                  <CartesianGrid stroke="var(--border)" vertical={false} />
+                  <XAxis
+                    type="number"
+                    dataKey="stress"
+                    domain={[1, 10]}
+                    ticks={[1, 4, 7, 10]}
+                    tick={{ fontSize: 10, fill: 'var(--text-faint)' }}
+                  />
+                  <YAxis
+                    type="number"
+                    dataKey="energy"
+                    domain={[1, 10]}
+                    ticks={[1, 4, 7, 10]}
+                    tick={{ fontSize: 10, fill: 'var(--text-faint)' }}
+                  />
+                  <Tooltip content={<ScatterTooltip />} cursor={false} />
+                  <Scatter data={stressEnergy.pts} fill="var(--accent-daily)" />
+                </ScatterChart>
+              </ResponsiveContainer>
+            </div>
+            {stressEnergy.r != null && (
+              <p className="analytics-explain">
+                Each dot is one day: stress on the horizontal, energy on the
+                vertical.{' '}
+                {stressEnergy.r < 0
+                  ? `They pull against each other (r = ${stressEnergy.r.toFixed(2)}) — busier days cost energy.`
+                  : `They move together (r = ${stressEnergy.r.toFixed(2)}) — the good days look good on both.`}
+              </p>
+            )}
+          </>
+        )}
+
+        {/* Which day of the week is hardest. */}
+        {weekdayAverages.some((w) => w.n > 0) && (
+          <div className="analytics-weekdays">
+            {weekdayAverages.map((w) => (
+              <div key={w.day} className="analytics-weekday">
+                <div className="analytics-weekday-day">{w.day}</div>
+                <div className="analytics-weekday-stress">
+                  {w.stress == null ? '—' : w.stress.toFixed(1)}
+                </div>
+                <div className="analytics-weekday-energy">
+                  {w.energy == null ? '—' : w.energy.toFixed(1)}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+        <p className="analytics-legend">
+          <span className="analytics-legend-key" style={{ background: 'var(--accent-areas)' }} />
+          stress
+          <span className="analytics-legend-key" style={{ background: 'var(--accent-journal)' }} />
+          energy
+          <span className="analytics-legend-note">averages per weekday</span>
         </p>
       </section>
 
@@ -3253,7 +3688,7 @@ function AnalyticsView({
         {taskStats.chart.length > 0 ? (
           <div className="analytics-chart">
             <ResponsiveContainer width="100%" height={200}>
-              <BarChart data={taskStats.chart} margin={{ top: 8, right: 8, bottom: 0, left: -18 }}>
+              <ComposedChart data={taskStats.chart} margin={{ top: 8, right: 8, bottom: 0, left: -18 }}>
                 <CartesianGrid stroke="var(--border)" vertical={false} />
                 <XAxis
                   dataKey="label"
@@ -3264,7 +3699,14 @@ function AnalyticsView({
                 <Tooltip content={<TasksTooltip />} />
                 <Bar dataKey="created" fill="var(--accent-areas)" fillOpacity={0.35} />
                 <Bar dataKey="completed" fill="var(--accent-daily)" />
-              </BarChart>
+                <Line
+                  type="monotone"
+                  dataKey="open"
+                  stroke="var(--accent-journal)"
+                  strokeWidth={2}
+                  dot={false}
+                />
+              </ComposedChart>
             </ResponsiveContainer>
           </div>
         ) : (
@@ -3275,64 +3717,157 @@ function AnalyticsView({
           created
           <span className="analytics-legend-key" style={{ background: 'var(--accent-daily)' }} />
           completed
+          <span className="analytics-legend-key" style={{ background: 'var(--accent-journal)' }} />
+          still open
         </p>
-        {taskStats.onTimeRate != null && (
-          <p className="analytics-explain">
-            {taskStats.onTimeRate}% of tasks with a deadline were finished on or
-            before it.
-          </p>
-        )}
-      </section>
 
-      {/* Habit vs vibe */}
-      <section className="analytics-card">
-        <header className="analytics-card-head">
-          <span className="control-label">Habits vs vibe</span>
-          <span className="analytics-card-sub">median level, days kept vs missed</span>
-        </header>
+        <div className="analytics-averages">
+          <Stat
+            label="On time"
+            value={taskStats.onTimeRate == null ? '—' : `${taskStats.onTimeRate}%`}
+          />
+          <Stat
+            label="Median cycle time"
+            value={taskStats.cycleDays == null ? '—' : `${taskStats.cycleDays}d`}
+          />
+          <Stat
+            label="Median lead time"
+            value={taskStats.leadDays == null ? '—' : `${taskStats.leadDays}d`}
+          />
+        </div>
+        <p className="analytics-explain">
+          Cycle time is from raising a task to finishing it; lead time is from
+          raising it to its deadline. Open and overdue count every task still on
+          the books, not only the ones from this window.
+        </p>
 
-        {correlations.length === 0 ? (
-          <p className="analytics-note">
-            Not enough paired habit and vibe data in this period yet.
-          </p>
-        ) : (
-          <div className="analytics-correlations">
-            {correlations.map((c) => (
-              <div key={c.habit.id} className="analytics-corr">
-                <span className="analytics-corr-name">{c.habit.name}</span>
-                {c.enough ? (
-                  <>
-                    <span className="analytics-corr-pair">
-                      <span className="analytics-corr-level">{c.onLevel.name}</span>
-                      <span className="analytics-corr-vs">vs</span>
-                      <span className="analytics-corr-level is-off">{c.offLevel.name}</span>
-                    </span>
-                    <span
-                      className={`analytics-corr-delta ${
-                        c.delta > 0 ? 'is-up' : c.delta < 0 ? 'is-down' : ''
-                      }`}
-                    >
-                      {c.delta > 0 ? `+${c.delta}` : c.delta < 0 ? c.delta : '0'} steps
-                    </span>
-                    <span className="analytics-corr-n">
-                      {c.onDays}/{c.offDays}d
-                    </span>
-                  </>
-                ) : (
-                  <span className="analytics-corr-weak">
-                    too few paired days ({c.onDays}/{c.offDays})
+        {/* Which life area the work is actually landing in. */}
+        {taskStats.byArea.some((a) => a.done + a.open > 0) && (
+          <div className="analytics-areas">
+            {taskStats.byArea
+              .filter((a) => a.done + a.open > 0)
+              .map((a) => (
+                <div key={a.area.id} className="analytics-area">
+                  <span className="analytics-area-name" style={{ color: a.area.color }}>
+                    {a.area.name}
                   </span>
-                )}
+                  <span className="analytics-area-bar">
+                    <span
+                      className="analytics-area-fill"
+                      style={{ width: `${a.pct}%`, background: a.area.color }}
+                    />
+                  </span>
+                  <span className="analytics-area-count">
+                    {a.done} done · {a.open} open
+                  </span>
+                </div>
+              ))}
+          </div>
+        )}
+
+        {/* What is on the books, by status. */}
+        {taskStats.statusMix.some((s) => s.count > 0) && (
+          <div className="analytics-mix">
+            {taskStats.statusMix
+              .filter((s) => s.count > 0)
+              .map((s) => (
+                <span key={s.id} className="analytics-mix-item">
+                  <span className="analytics-mix-dot" style={{ background: s.color }} />
+                  {s.label} {s.count}
+                </span>
+              ))}
+          </div>
+        )}
+
+        {/* The tasks that have been waiting longest. */}
+        {taskStats.overdueList.length > 0 && (
+          <div className="analytics-overdue">
+            <div className="control-label">Most overdue</div>
+            {taskStats.overdueList.map((t) => (
+              <div key={t.id} className="analytics-overdue-row">
+                <span className="analytics-overdue-title">{t.title}</span>
+                <span className="analytics-overdue-area">{t.area}</span>
+                <span className="analytics-overdue-days">{t.daysLate}d late</span>
               </div>
             ))}
           </div>
         )}
-        <p className="analytics-explain">
-          A step is one place along the 17-level scale. Needs 5+ paired days in
-          each group before a comparison is shown — below that, the split is
-          noise. This is association, not causation: a habit and a good day
-          can easily share a cause.
-        </p>
+      </section>
+
+      {/* Weight */}
+      <section className="analytics-card">
+        <header className="analytics-card-head">
+          <span className="control-label">Weight</span>
+          <span className="analytics-card-sub">
+            {weightStats
+              ? `${weightStats.readings} reading${weightStats.readings === 1 ? '' : 's'}`
+              : '—'}
+          </span>
+        </header>
+
+        {weightStats ? (
+          <>
+            <div className="analytics-averages">
+              <Stat label="Latest" value={formatWeight(weightStats.latest, weightUnit)} />
+              <Stat
+                label="Change"
+                value={weightStats.change == null ? '—' : formatDelta(weightStats.change, weightUnit)}
+              />
+              <Stat
+                label="Per week"
+                value={weightStats.rate == null ? '—' : formatDelta(weightStats.rate, weightUnit)}
+              />
+              <Stat
+                label="Range"
+                value={`${formatWeight(weightStats.min, weightUnit)} – ${formatWeight(
+                  weightStats.max,
+                  weightUnit
+                )}`}
+              />
+            </div>
+            <div className="analytics-chart">
+              <ResponsiveContainer width="100%" height={200}>
+                <LineChart data={weightStats.chart} margin={{ top: 8, right: 8, bottom: 0, left: -18 }}>
+                  <CartesianGrid stroke="var(--border)" vertical={false} />
+                  <XAxis
+                    dataKey="key"
+                    tick={{ fontSize: 10, fill: 'var(--text-faint)' }}
+                    minTickGap={40}
+                  />
+                  <YAxis
+                    domain={weightStats.domain}
+                    tick={{ fontSize: 10, fill: 'var(--text-faint)' }}
+                  />
+                  <Tooltip content={<AnalyticsWeightTooltip unit={weightUnit} />} />
+                  <Line
+                    type="monotone"
+                    dataKey="kg"
+                    stroke="var(--accent-daily)"
+                    strokeWidth={1}
+                    strokeOpacity={0.35}
+                    dot={false}
+                    connectNulls
+                  />
+                  <Line
+                    type="monotone"
+                    dataKey="mean"
+                    stroke="var(--accent-daily)"
+                    strokeWidth={2}
+                    dot={false}
+                    connectNulls
+                  />
+                </LineChart>
+              </ResponsiveContainer>
+            </div>
+            <p className="analytics-legend">
+              <span className="analytics-legend-key" style={{ background: 'var(--accent-daily)' }} />
+              7-day average
+              <span className="analytics-legend-note">faint line is each reading</span>
+            </p>
+          </>
+        ) : (
+          <p className="analytics-note">No weight logged in this period.</p>
+        )}
       </section>
     </section>
   );
@@ -3340,26 +3875,63 @@ function AnalyticsView({
 
 function WellbeingTooltip({ active, payload, label }) {
   if (!active || !payload?.length) return null;
+  const names = {
+    energy: 'Energy',
+    stress: 'Stress',
+    energyAvg: 'Energy (7d)',
+    stressAvg: 'Stress (7d)'
+  };
   return (
     <div className="tip">
       <div className="tip-date">{formatDate(label)}</div>
       {payload.map((p) => (
         <div key={p.dataKey} className="tip-count">
-          {p.dataKey === 'energy' ? 'Energy' : 'Stress'} {p.value ?? '—'}
+          {names[p.dataKey] || p.dataKey} {p.value == null ? '—' : p.value.toFixed(1)}
         </div>
       ))}
     </div>
   );
 }
 
+function ScatterTooltip({ active, payload }) {
+  if (!active || !payload?.length) return null;
+  const p = payload[0]?.payload;
+  if (!p) return null;
+  return (
+    <div className="tip">
+      <div className="tip-date">{formatDate(p.key)}</div>
+      <div className="tip-count">
+        Stress {p.stress} · Energy {p.energy}
+      </div>
+    </div>
+  );
+}
+
+// The analytics weight chart plots kg directly, so it does not need the unit
+// conversion the Daily view's tooltip does.
+function AnalyticsWeightTooltip({ active, payload, label, unit }) {
+  if (!active || !payload?.length) return null;
+  const p = payload[0]?.payload;
+  return (
+    <div className="tip">
+      <div className="tip-date">{formatDate(label)}</div>
+      {p?.kg != null && <div className="tip-count">{formatWeight(p.kg, unit)}</div>}
+      {p?.mean != null && (
+        <div className="tip-count">7-day avg {formatWeight(p.mean, unit)}</div>
+      )}
+    </div>
+  );
+}
+
 function TasksTooltip({ active, payload, label }) {
   if (!active || !payload?.length) return null;
+  const names = { created: 'Created', completed: 'Completed', open: 'Still open' };
   return (
     <div className="tip">
       <div className="tip-date">Week of {formatDate(label)}</div>
       {payload.map((p) => (
         <div key={p.dataKey} className="tip-count">
-          {p.dataKey === 'created' ? 'Created' : 'Completed'} {p.value ?? 0}
+          {names[p.dataKey] || p.dataKey} {p.value ?? 0}
         </div>
       ))}
     </div>

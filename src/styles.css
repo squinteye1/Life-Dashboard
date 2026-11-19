@@ -3701,7 +3701,7 @@ textarea {
 /* Headline strip. Reuses the Habits year-stats treatment. */
 .analytics-stats {
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
+  grid-template-columns: repeat(6, 1fr);
   gap: 12px;
 }
 
@@ -3729,73 +3729,70 @@ textarea {
   color: var(--text-dim);
 }
 
-/* ---- Habits: monthly completion bars ---- */
+/* ---- Habits: per-habit matrix ---- */
 
-.analytics-months {
-  display: flex;
-  align-items: flex-end;
-  gap: 10px;
-  height: 132px;
+/* One row per habit, one column per week or month. The column count comes
+   from --matrix-cols, set inline by the view. */
+.analytics-habit-scroll {
+  overflow-x: auto;
+  padding-bottom: 4px;
 }
 
-.analytics-month {
-  flex: 1 1 0;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
+.analytics-habit-matrix {
+  display: grid;
+  grid-template-columns:
+    minmax(120px, 1.8fr)
+    repeat(var(--matrix-cols, 5), minmax(34px, 1fr))
+    54px;
+  gap: 4px 8px;
   align-items: center;
-  gap: 6px;
-  height: 100%;
+  /* Wide windows get many columns, so the grid scrolls rather than squashing
+     the cells into unreadable slivers. */
+  min-width: calc(var(--matrix-cols, 5) * 40px + 180px);
 }
 
-.analytics-month-track {
-  flex: 1 1 auto;
-  width: 100%;
-  display: flex;
-  align-items: flex-end;
-  background: var(--surface-1);
-  border: 1px solid var(--border);
-  border-radius: 4px;
-}
-
-.analytics-month-fill {
-  width: 100%;
-  background: color-mix(in srgb, var(--accent-habits) 62%, transparent);
-  border-radius: 3px 3px 0 0;
-}
-
-.analytics-month-value {
-  font-family: var(--mono);
-  font-size: var(--fs-label);
-  color: var(--text);
-}
-
-.analytics-month-label {
+.analytics-habit-matrix-corner {
   font-family: var(--mono);
   font-size: var(--fs-label);
   letter-spacing: 0.08em;
   text-transform: uppercase;
+  color: var(--text-faint);
+}
+
+.analytics-habit-matrix-col {
+  font-family: var(--mono);
+  font-size: var(--fs-label);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
   color: var(--text-dim);
+  text-align: center;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-/* ---- Habits: per-habit ranking ---- */
+.analytics-habit-matrix-col.is-end {
+  text-align: right;
+}
 
-.analytics-habit-list {
+/* One cell: the share of that bucket's days the habit was kept. */
+.analytics-habit-cell {
   display: flex;
-  flex-direction: column;
-}
-
-.analytics-habit-row {
-  display: grid;
-  grid-template-columns: minmax(96px, 1.4fr) minmax(60px, 2fr) 44px 52px 58px;
   align-items: center;
-  gap: 12px;
-  padding: 9px 2px;
-  border-top: 1px solid var(--border);
+  justify-content: center;
+  height: 30px;
+  border-radius: 5px;
+  border: 1px solid var(--border);
+  font-family: var(--mono);
+  font-size: var(--fs-meta);
+  color: var(--text);
+  background: color-mix(in srgb, var(--accent-habits) var(--fill, 0%), var(--surface-2));
 }
 
-.analytics-habit-row:first-child {
-  border-top: 0;
+.analytics-habit-headline {
+  font-size: 14px;
+  color: var(--text-dim);
+  margin: 0 0 14px;
 }
 
 .analytics-habit-name {
@@ -3806,9 +3803,14 @@ textarea {
   white-space: nowrap;
 }
 
-.analytics-habit-bar,
-.analytics-band-track,
-.analytics-level-track {
+.analytics-habit-name-pct {
+  font-family: var(--mono);
+  font-size: var(--fs-meta);
+  color: var(--text-dim);
+  margin-left: 8px;
+}
+
+.analytics-band-track {
   display: block;
   height: 6px;
   background: var(--surface-3);
@@ -3816,16 +3818,18 @@ textarea {
   overflow: hidden;
 }
 
-.analytics-habit-fill,
-.analytics-band-fill,
-.analytics-level-fill {
+.analytics-band-fill {
   display: block;
   height: 100%;
   border-radius: 999px;
 }
 
-.analytics-habit-pct,
-.analytics-habit-trend,
+.analytics-habit-trend {
+  font-family: var(--mono);
+  font-size: var(--fs-meta);
+  margin-left: 8px;
+}
+
 .analytics-habit-streak {
   font-family: var(--mono);
   font-size: var(--fs-meta);
@@ -3872,40 +3876,48 @@ textarea {
   color: var(--text-dim);
 }
 
-/* Per-level counts, in scale order. The colour is the level's own swatch
-   from the picker, so the two places agree. */
-.analytics-levels {
+/* Weekly median level: one bar per week, coloured by the level it sits on,
+   so the trend behind the level heatmap is readable at a glance. */
+.analytics-leveltrend {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  height: 118px;
+  margin: 4px 0 16px;
+}
+
+.analytics-leveltrend-col {
+  flex: 1 1 0;
+  min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 7px;
-}
-
-.analytics-level {
-  display: grid;
-  grid-template-columns: 10px minmax(84px, 1fr) minmax(60px, 2fr) 34px;
   align-items: center;
-  gap: 10px;
+  gap: 6px;
+  height: 100%;
 }
 
-.analytics-level-dot {
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
+.analytics-leveltrend-track {
+  flex: 1 1 auto;
+  width: 100%;
+  display: flex;
+  align-items: flex-end;
+  background: var(--surface-1);
+  border: 1px solid var(--border);
+  border-radius: 4px;
 }
 
-.analytics-level-name {
-  font-size: 14px;
-  color: var(--text);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.analytics-leveltrend-bar {
+  width: 100%;
+  border-radius: 3px 3px 0 0;
 }
 
-.analytics-level-count {
+.analytics-leveltrend-label {
   font-family: var(--mono);
-  font-size: var(--fs-meta);
-  text-align: right;
+  font-size: var(--fs-label);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
   color: var(--text-dim);
+  white-space: nowrap;
 }
 
 .analytics-averages {
@@ -3938,77 +3950,220 @@ textarea {
   border-radius: 2px;
 }
 
-/* ---- Habit vs vibe ---- */
-
-.analytics-correlations {
-  display: flex;
-  flex-direction: column;
+.analytics-legend-note {
+  text-transform: none;
+  letter-spacing: 0.02em;
+  color: var(--text-faint);
 }
 
-.analytics-corr {
+/* ---- Headline deltas ---- */
+
+/* Under the number rather than beside it: six of these share a row, and
+   inline deltas push the labels out of alignment. */
+.analytics-delta {
+  display: block;
+  font-family: var(--mono);
+  font-size: var(--fs-label);
+  color: var(--text-faint);
+  white-space: nowrap;
+}
+
+.analytics-delta.is-up {
+  color: var(--accent-habits);
+}
+
+.analytics-delta.is-down {
+  color: #ff6b6b;
+}
+
+.analytics-compare {
+  font-family: var(--mono);
+  font-size: var(--fs-label);
+  color: var(--text-faint);
+  margin: -8px 0 18px;
+}
+
+/* ---- Consistency ---- */
+
+.analytics-highlights {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.analytics-highlight {
   display: grid;
-  grid-template-columns: minmax(84px, 1fr) minmax(150px, 2fr) 82px 58px;
-  align-items: center;
+  grid-template-columns: 96px 1fr;
+  align-items: baseline;
   gap: 12px;
   padding: 9px 2px;
   border-top: 1px solid var(--border);
 }
 
-.analytics-corr:first-child {
-  border-top: 0;
+.analytics-highlight-tag {
+  font-family: var(--mono);
+  font-size: var(--fs-label);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
 }
 
-.analytics-corr-name {
-  font-size: 15px;
+.analytics-highlight-tag.is-best {
+  color: var(--accent-habits);
+}
+
+.analytics-highlight-tag.is-worst {
+  color: #ff6b6b;
+}
+
+.analytics-highlight-body {
+  font-size: 14px;
   color: var(--text);
+}
+
+/* ---- Weekday averages ---- */
+
+.analytics-weekdays {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 6px;
+  margin: 4px 0 10px;
+}
+
+.analytics-weekday {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 8px 2px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.analytics-weekday-day {
+  font-family: var(--mono);
+  font-size: var(--fs-label);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-dim);
+}
+
+.analytics-weekday-stress,
+.analytics-weekday-energy {
+  font-family: var(--mono);
+  font-size: var(--fs-meta);
+}
+
+.analytics-weekday-stress {
+  color: var(--accent-areas);
+}
+
+.analytics-weekday-energy {
+  color: var(--accent-journal);
+}
+
+/* ---- Tasks: per area, status mix, overdue ---- */
+
+.analytics-areas {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 16px 0 4px;
+}
+
+.analytics-area {
+  display: grid;
+  grid-template-columns: 92px minmax(60px, 1fr) 128px;
+  align-items: center;
+  gap: 12px;
+}
+
+.analytics-area-name {
+  font-size: 14px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.analytics-corr-pair {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  min-width: 0;
+.analytics-area-bar {
+  display: block;
+  height: 6px;
+  background: var(--surface-3);
+  border-radius: 999px;
+  overflow: hidden;
 }
 
-.analytics-corr-level {
-  font-family: var(--mono);
-  font-size: var(--fs-meta);
-  color: var(--accent-habits);
-  white-space: nowrap;
+.analytics-area-fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
 }
 
-.analytics-corr-level.is-off {
-  color: var(--text-dim);
-}
-
-.analytics-corr-vs,
-.analytics-corr-n,
-.analytics-corr-weak {
-  font-family: var(--mono);
-  font-size: var(--fs-label);
-  color: var(--text-dim);
-}
-
-.analytics-corr-delta {
+.analytics-area-count {
   font-family: var(--mono);
   font-size: var(--fs-meta);
   text-align: right;
   color: var(--text-dim);
 }
 
-.analytics-corr-delta.is-up {
-  color: var(--accent-habits);
+.analytics-mix {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin: 14px 0 4px;
 }
 
-.analytics-corr-delta.is-down {
+.analytics-mix-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--mono);
+  font-size: var(--fs-meta);
+  color: var(--text-dim);
+}
+
+.analytics-mix-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.analytics-overdue {
+  margin-top: 16px;
+}
+
+.analytics-overdue-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 90px 72px;
+  align-items: baseline;
+  gap: 12px;
+  padding: 8px 2px;
+  border-top: 1px solid var(--border);
+}
+
+.analytics-overdue-title {
+  font-size: 14px;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.analytics-overdue-area {
+  font-family: var(--mono);
+  font-size: var(--fs-label);
+  color: var(--text-faint);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.analytics-overdue-days {
+  font-family: var(--mono);
+  font-size: var(--fs-meta);
+  text-align: right;
   color: #ff6b6b;
-}
-
-.analytics-corr-weak {
-  grid-column: 2 / -1;
 }
 
 /* ---- Responsive ---- */
@@ -4050,39 +4205,40 @@ textarea {
     padding: 15px 14px;
   }
 
-  .analytics-habit-row {
-    grid-template-columns: minmax(80px, 1.3fr) 1fr 40px 46px;
-    gap: 9px;
+  /* The matrix scrolls sideways rather than crushing the cells. */
+  .analytics-habit-matrix {
+    grid-template-columns:
+      minmax(96px, 1.4fr)
+      repeat(var(--matrix-cols, 5), minmax(30px, 1fr))
+      48px;
+    gap: 4px 5px;
+    min-width: calc(var(--matrix-cols, 5) * 34px + 150px);
   }
 
-  /* Streak pair is the first thing to go -- reference data, and the three
-     columns to its left already carry the ranking. */
-  .analytics-habit-streak {
-    display: none;
-  }
-
-  .analytics-habit-name,
-  .analytics-corr-name {
+  .analytics-habit-name {
     font-size: 16px;
   }
 
-  .analytics-corr {
-    grid-template-columns: minmax(76px, 1fr) 1fr 66px;
+  .analytics-highlight {
+    grid-template-columns: 84px 1fr;
     gap: 9px;
   }
 
-  .analytics-corr-n {
+  .analytics-weekday {
+    padding: 6px 1px;
+  }
+
+  .analytics-area {
+    grid-template-columns: 76px minmax(40px, 1fr) 108px;
+    gap: 9px;
+  }
+
+  .analytics-overdue-row {
+    grid-template-columns: minmax(0, 1fr) 64px;
+  }
+
+  .analytics-overdue-area {
     display: none;
-  }
-
-  .analytics-level {
-    grid-template-columns: 10px minmax(72px, 1fr) minmax(40px, 1.4fr) 30px;
-    gap: 8px;
-  }
-
-  .analytics-months {
-    height: 108px;
-    gap: 6px;
   }
 }
 
@@ -4163,88 +4319,13 @@ textarea {
   min-width: max-content;
 }
 
-/* ---- Dose-response ---- */
-
-.analytics-dose-headline {
-  margin: 0;
-  font-size: 15px;
-  line-height: 1.6;
-  color: var(--text);
-}
-
-.analytics-dose-headline strong {
-  font-weight: 600;
-}
-
-.analytics-dose {
-  display: flex;
-  flex-direction: column;
-}
-
-.analytics-dose-row {
-  display: grid;
-  grid-template-columns: 42px 74px minmax(90px, 1fr) 46px;
-  align-items: center;
-  gap: 12px;
-  padding: 7px 2px;
-  border-top: 1px solid var(--border);
-}
-
-.analytics-dose-row:first-child {
-  border-top: 0;
-}
-
-.analytics-dose-bucket {
-  font-family: var(--mono);
-  font-size: var(--fs-meta);
-  color: var(--text);
-}
-
-.analytics-dose-track {
-  height: 40px;
-  display: flex;
-  align-items: flex-end;
-  background: linear-gradient(
-    to top,
-    color-mix(in srgb, var(--border) 55%, transparent) 1px,
-    transparent 1px
-  );
-  background-size: 100% 10px;
-  border-bottom: 1px solid var(--border);
-}
-
-.analytics-dose-bar {
-  width: 100%;
-  border-radius: 2px 2px 0 0;
-  min-height: 2px;
-}
-
-.analytics-dose-level {
-  font-size: 15px;
-  color: var(--text);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.analytics-dose-days {
-  font-family: var(--mono);
-  font-size: var(--fs-meta);
-  text-align: right;
-  color: var(--text-dim);
-}
-
 @media (max-width: 640px) {
   .analytics-zones {
     grid-template-columns: 1fr;
   }
 
-  .analytics-dose-row {
-    grid-template-columns: 38px 58px minmax(70px, 1fr) 40px;
-    gap: 9px;
-  }
-
-  .analytics-dose-level {
-    font-size: 16px;
+  .analytics-leveltrend {
+    height: 96px;
+    gap: 5px;
   }
 }

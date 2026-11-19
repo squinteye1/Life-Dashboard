@@ -6,7 +6,7 @@ A single-page React + Vite personal life dashboard with a refined dark theme, ba
 - **Habits** — GitHub-style yearly heatmap, today's 10-habit list with per-habit streaks, and year stats.
 - **Tasks** — per-area task **tables** across 7 life areas, with an All / Events / Tasks filter (counts shown). Each task has Title, Description, Status (To Do / In Progress / Done / Rejected), Area, Created, Modified, Completed, Deadline, and an Event flag. Click any row to open the edit drawer; deadlines turn red when overdue.
 - **Journal** — date-keyed tags + free text, set in a DM Serif Display textarea. Entries saved before the mood selector was removed still carry a mood, which the daily card and the heatmap tooltip show.
-- **Analytics** — trends across habits, wellbeing and tasks over one shared period (30d / 90d / YTD / All).
+- **Analytics** — trends across habits, wellbeing, tasks and weight over one shared period (30d / 90d / YTD / All), with every headline number compared against the window before it.
 
 ## Setup
 
@@ -98,12 +98,20 @@ Stored always in kg. The display unit is a setting only, so switching between kg
 
 ## Analytics
 
-One period selector drives every panel, so they cannot disagree with each other.
+One period selector drives every panel, so they cannot disagree with each other. It
+opens on 30 days.
 
+- **Headline strip** — habit completions, perfect days, check-ins, days written,
+  tasks done and on-time rate. Every number carries its change against the same
+  length of time immediately before the window, because a raw total cannot say
+  whether things are getting better.
 - **Zone streaks** — runs at or above Hawkins' own dividing lines, Neutrality (250) and Acceptance (350). A day with no check-in breaks neither count.
 - **Level heatmap** — one cell per day, coloured by the exact level logged. Levels are equally spaced rather than plotted on the raw 20–700 score, because that score grows ~1.24× per level and a linear axis would flatten everything between Fear and Reason into one band.
-- **Dose-response** — buckets every day by how many habits were kept, then takes the median level in each bucket. The gradient is only claimed when the buckets actually climb.
-- **Habit vs vibe** — median *rank* of vibe on days a habit was kept against days it was not. Median of ranks is valid on an ordinal scale; a mean of the raw 20–700 values would not be. Needs 5+ paired days in each group before it shows a comparison.
+- **Habit matrix** — one row per habit, one column per week (windows up to 60 days) or month (longer). Each cell is the share of that bucket's days the habit was kept, tinted on the jade ramp. A short window buckets by week so there is always a trend to read rather than a single number.
+- **Consistency** — days written, days checked in, longest and current write streak, and the best and hardest day of the window.
+- **Wellbeing** — the three Hawkins bands, the weekly median level, and stress against energy. The line chart carries the raw readings plus a 7-day average so one bad day does not read as a trend; the scatter plots the two against each other with the Pearson *r* that says whether they really pull against each other; the weekday row shows which day of the week is hardest.
+- **Tasks** — created and completed per week with the open backlog as a line, median cycle and lead time, completions per life area, the status mix, and the most overdue tasks.
+- **Weight** — latest, change over the window, weekly rate, range, and a 7-day average line. Shown in the display unit, always stored in kg.
 
 Everything is computed from state already in memory, so there is no query and no schema change — which also means the page can only see as far back as the loaded data does, and the panels say so when the window is thin.
 
