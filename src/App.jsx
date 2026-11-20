@@ -653,6 +653,22 @@ function Header({
 }) {
   const isToday = viewingDate === today;
   const dateInputRef = useRef(null);
+  const headerRef = useRef(null);
+
+  // Publish the header's height as a CSS variable. Anything that sticks below
+  // it -- the analytics jump bar -- needs that offset, and the number changes
+  // at every breakpoint, so it is measured rather than guessed.
+  useEffect(() => {
+    const el = headerRef.current;
+    if (!el) return undefined;
+    const publish = () => {
+      document.documentElement.style.setProperty('--header-h', `${el.offsetHeight}px`);
+    };
+    publish();
+    const ro = new ResizeObserver(publish);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
 
   // With the graphs hidden on small screens, this date picker is the only
   // way to reach another day, so the menu must not swallow it.
@@ -672,7 +688,7 @@ function Header({
   };
 
   return (
-    <header className="header">
+    <header className="header" ref={headerRef}>
       <div className="header-top">
         <div className="brand">
           <span className="brand-mark" aria-hidden="true">
@@ -2772,6 +2788,16 @@ function describeDay(d, habitTotal) {
   return `${formatDate(d.key)} · ${bits.join(' · ')}`;
 }
 
+// The sections of the analytics view, in the order they appear. The jump bar
+// exists because the page is long and scrolling is not a way of finding things.
+const ANALYTICS_SECTIONS = [
+  { id: 'analytics-habits', label: 'Habits' },
+  { id: 'analytics-consistency', label: 'Consistency' },
+  { id: 'analytics-wellbeing', label: 'Wellbeing' },
+  { id: 'analytics-tasks', label: 'Tasks' },
+  { id: 'analytics-weight', label: 'Weight' }
+];
+
 function AnalyticsView({
   habitData,
   habits,
@@ -3320,6 +3346,14 @@ function AnalyticsView({
 
   const levelsPresent = vibeLevels.rows.length > 0;
 
+  // Scroll to a section without fighting anyone who has asked for less motion.
+  const jumpTo = (id) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    el.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
+  };
+
   return (
     <section className="analytics-view">
       <header className="section-header analytics-header">
@@ -3346,6 +3380,19 @@ function AnalyticsView({
         {formatDate(startKey)} – {formatDate(today)} · {dayCount} days
         {earliest && period === 'all' ? ' · all logged data' : ''}
       </p>
+
+      <nav className="analytics-jump" aria-label="Jump to section">
+        {ANALYTICS_SECTIONS.map((s) => (
+          <button
+            key={s.id}
+            type="button"
+            className="analytics-jump-btn"
+            onClick={() => jumpTo(s.id)}
+          >
+            {s.label}
+          </button>
+        ))}
+      </nav>
 
       {thinData && (
         <p className="analytics-note">

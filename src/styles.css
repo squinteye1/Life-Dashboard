@@ -3738,6 +3738,52 @@ textarea {
   background: var(--surface-2);
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
+  /* A jump lands here, not under the sticky header and the jump bar. */
+  scroll-margin-top: calc(var(--header-h, 112px) + 56px);
+}
+
+/* Jump bar: the page is long, and scrolling is not a way of finding things.
+   It sticks directly under the header, whose height is published as
+   --header-h by the header itself. */
+.analytics-jump {
+  position: sticky;
+  top: var(--header-h, 112px);
+  z-index: 40;
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding: 8px 0;
+  margin: -6px 0 0;
+  background: var(--bg);
+  scrollbar-width: none;
+}
+
+.analytics-jump::-webkit-scrollbar {
+  display: none;
+}
+
+.analytics-jump-btn {
+  font-family: var(--mono);
+  font-size: var(--fs-label);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--text-dim);
+  padding: 7px 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  white-space: nowrap;
+  flex: 0 0 auto;
+  transition: color 120ms ease, border-color 120ms ease;
+}
+
+.analytics-jump-btn:hover {
+  color: var(--text);
+  border-color: var(--border-strong);
+}
+
+.analytics-jump-btn:focus-visible {
+  outline: 2px solid var(--accent-analytics);
+  outline-offset: 2px;
 }
 
 .analytics-card-head {
