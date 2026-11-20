@@ -174,6 +174,25 @@ export default function App() {
   const [weightData, setWeightData] = useState({});
   const [settings, setSettings] = useState({ weightUnit: DEFAULT_WEIGHT_UNIT });
 
+  // A single toast, used for the one action that needs a way back: deleting
+  // a task. One at a time on purpose -- two toasts argue with each other.
+  const [toast, setToast] = useState(null);
+  const toastTimer = useRef(null);
+
+  const showToast = useCallback((next) => {
+    if (toastTimer.current) clearTimeout(toastTimer.current);
+    setToast(next);
+    if (next.timeout === 0) return;
+    toastTimer.current = setTimeout(() => setToast(null), next.timeout || 6000);
+  }, []);
+
+  useEffect(
+    () => () => {
+      if (toastTimer.current) clearTimeout(toastTimer.current);
+    },
+    []
+  );
+
   // Three real states, not a boolean. Rendering the loaded UI while still
   // fetching looks exactly like your entire history being deleted, so the
   // loading state gets its own screen.
@@ -351,6 +370,17 @@ export default function App() {
 
   const deleteTask = useCallback(
     (id) => {
+      // Keep the row before it goes, so Undo can put it back exactly as it
+      // was -- same id, same deadline, same status. api.js upserts tasks on
+      // (user_id, id), so putting it back is the same write that created it.
+      let removed = null;
+      for (const list of Object.values(taskData)) {
+        const found = list.find((t) => t.id === id);
+        if (found) {
+          removed = found;
+          break;
+        }
+      }
       setTaskData((prev) => {
         const next = {};
         for (const [areaId, list] of Object.entries(prev)) {
@@ -359,8 +389,16 @@ export default function App() {
         return next;
       });
       db.deleteTask(id);
+      if (!removed) return;
+      showToast({
+        key: id,
+        message: `Deleted "${removed.title || 'Untitled task'}"`,
+        actionLabel: 'Undo',
+        onAction: () => saveTask(removed),
+        timeout: 8000
+      });
     },
-    [db]
+    [db, taskData, saveTask, showToast]
   );
 
   const today = todayKey();
@@ -485,6 +523,23 @@ export default function App() {
         )}
         </main>
       <BottomNav view={view} setView={setView} />
+      {toast && (
+        <div className="toast" role="status" aria-live="polite">
+          <span className="toast-text">{toast.message}</span>
+          {toast.actionLabel && (
+            <button
+              type="button"
+              className="toast-action"
+              onClick={() => {
+                toast.onAction?.();
+                setToast(null);
+              }}
+            >
+              {toast.actionLabel}
+            </button>
+          )}
+        </div>
+      )}
       </div>
     );
   }

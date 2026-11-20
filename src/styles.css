@@ -1819,6 +1819,19 @@ textarea {
   opacity: 1;
 }
 
+/* A touch device never hovers, so a hover-revealed control is an invisible
+   tap target sitting at the end of every row. Show it there instead. */
+@media (hover: none) {
+  .row-delete {
+    opacity: 1;
+  }
+}
+
+/* Keyboard users land on an invisible button, which is the same problem. */
+.task-row-data:focus-within .row-delete {
+  opacity: 1;
+}
+
 .row-delete:hover {
   color: #ff6b6b;
   background: #1a1a1a;
@@ -1875,8 +1888,8 @@ textarea {
   .task-col-actions { order: 5; flex: 0 0 auto; }
 
   .row-delete {
-    width: 28px;
-    height: 28px;
+    width: 36px;
+    height: 36px;
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -4164,6 +4177,75 @@ textarea {
   font-size: var(--fs-meta);
   text-align: right;
   color: #ff6b6b;
+}
+
+/* ---- Toast ---- */
+
+/* The one place the app needs a way back from a destructive tap. Fixed to
+   the bottom so it never covers the thing it is talking about. */
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: 22px;
+  transform: translateX(-50%);
+  z-index: 70;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  max-width: min(92vw, 460px);
+  padding: 11px 12px 11px 16px;
+  background: var(--surface-2);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.55);
+  animation: toast-in 160ms ease-out;
+}
+
+.toast-text {
+  font-size: 14px;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.toast-action {
+  font-family: var(--mono);
+  font-size: var(--fs-label);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--accent-habits);
+  white-space: nowrap;
+  padding: 5px 8px;
+  border-radius: 6px;
+  flex: 0 0 auto;
+}
+
+.toast-action:hover {
+  background: var(--surface-3);
+}
+
+.toast-action:focus-visible {
+  outline: 2px solid var(--accent-habits);
+  outline-offset: 2px;
+}
+
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 8px);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+}
+
+@media (max-width: 640px) {
+  /* Clear the fixed bottom nav. */
+  .toast {
+    bottom: 78px;
+  }
 }
 
 /* ---- Responsive ---- */
