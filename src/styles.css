@@ -30,14 +30,16 @@
      *lightest* surface they sit on, which is the worst case:
        text      18.10:1
        text-dim   9.04:1
-       text-faint 18.10:1
-     --text-faint is pure white, as requested, so it is no longer a step
-     *below* --text. Both now sit at #ffffff and --text-dim carries the whole
-     dimming hierarchy on its own -- otherwise metadata would read brighter
-     than body copy. Keep --text-dim as the only tier that recedes. */
+       text-faint 5.43:1
+     Three genuinely different tiers: --text for what you read, --text-dim for
+     supporting copy, --text-faint for metadata that should recede. When
+     --text-faint was also white, every label on the page was at full
+     brightness and nothing read as secondary -- the app shouted everything at
+     once. Keep --text-faint as the only quiet tier; do not add a fourth
+     without re-running check-contrast.mjs. */
   --text: #ffffff;
   --text-dim: #b4b4b4;
-  --text-faint: #ffffff;
+  --text-faint: #8a8a8a;
 
   /* Per-view accents. Every accent clears AA as text on --bg, so these are
      safe on labels as well as on fills. The jade/amber/blue come from the
