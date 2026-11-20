@@ -2487,6 +2487,16 @@ textarea {
   letter-spacing: 0.04em;
 }
 
+/* The draft has not reached the database yet. Saying so is the difference
+   between "the app lost my text" and "I have not saved it yet". */
+.journal-unsaved {
+  font-family: var(--mono);
+  font-size: var(--fs-label);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--accent-areas);
+}
+
 /* ----- Past journal entries ----- */
 
 /* ============================================================

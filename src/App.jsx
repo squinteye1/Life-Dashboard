@@ -174,6 +174,11 @@ export default function App() {
   const [weightData, setWeightData] = useState({});
   const [settings, setSettings] = useState({ weightUnit: DEFAULT_WEIGHT_UNIT });
 
+  // Journal drafts live here rather than in the journal view, so switching
+  // views does not throw away what was typed. Keyed by day, because each day
+  // has its own entry. Nothing is written to the network until Save.
+  const [journalDrafts, setJournalDrafts] = useState({});
+
   // A single toast, used for the one action that needs a way back: deleting
   // a task. One at a time on purpose -- two toasts argue with each other.
   const [toast, setToast] = useState(null);
@@ -192,6 +197,46 @@ export default function App() {
     },
     []
   );
+
+  // Merge a patch into a day's draft and mark it unsaved.
+  const setJournalDraft = useCallback((dayKey, patch) => {
+    setJournalDrafts((prev) => ({
+      ...prev,
+      [dayKey]: {
+        text: prev[dayKey]?.text ?? '',
+        tags: prev[dayKey]?.tags ?? [],
+        ...patch,
+        dirty: true
+      }
+    }));
+  }, []);
+
+  // Drop the draft once the entry is saved -- the saved row is the truth.
+  const clearJournalDraft = useCallback((dayKey) => {
+    setJournalDrafts((prev) => {
+      if (!(dayKey in prev)) return prev;
+      const next = { ...prev };
+      delete next[dayKey];
+      return next;
+    });
+  }, []);
+
+  const anyJournalDirty = useMemo(
+    () => Object.values(journalDrafts).some((d) => d && d.dirty),
+    [journalDrafts]
+  );
+
+  // Unsaved journal text would be lost to a refresh or a closed tab. The
+  // browser's own prompt is the only thing that can stop that.
+  useEffect(() => {
+    if (!anyJournalDirty) return undefined;
+    const onBeforeUnload = (e) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [anyJournalDirty]);
 
   // Three real states, not a boolean. Rendering the loaded UI while still
   // fetching looks exactly like your entire history being deleted, so the
@@ -477,6 +522,9 @@ export default function App() {
         {view === 'journal' && (
           <JournalView
             journalData={journalData}
+            drafts={journalDrafts}
+            onDraftChange={setJournalDraft}
+            onDraftSaved={clearJournalDraft}
             onSaveEntry={saveJournalEntry}
             viewingDate={safeViewingDate}
             setViewingDate={setViewingDate}
@@ -490,6 +538,7 @@ export default function App() {
             habitData={habitData}
             habits={habits}
             journalData={journalData}
+            journalDrafts={journalDrafts}
             viewingDate={safeViewingDate}
             setViewingDate={setViewingDate}
             today={today}
@@ -2240,14 +2289,14 @@ function TaskDrawer({
 
 function JournalView({
   journalData,
+  drafts,
+  onDraftChange,
+  onDraftSaved,
   onSaveEntry,
   viewingDate,
   setViewingDate,
   today
 }) {
-  // Date is now owned by the app — keep local editor state in sync.
-  const [draftTags, setDraftTags] = useState([]);
-  const [draftText, setDraftText] = useState('');
   const [savedAt, setSavedAt] = useState(null);
   const currentYear = Number(today.slice(0, 4));
   const [graphYear, setGraphYear] = useState(currentYear);
@@ -2255,25 +2304,30 @@ function JournalView({
   // Year grid behind the presence graph.
   const graphGrid = useMemo(() => buildYearGrid(graphYear), [graphYear]);
 
-  const tags = draftTags;
-  const text = draftText;
-  const setTags = setDraftTags;
-  const setText = setDraftText;
+  // The saved entry is what the database holds. The draft is what has been
+  // typed since. It lives in the app, so switching views does not throw it
+  // away -- and it wins over the saved entry until it is saved or discarded.
+  const saved = journalData[viewingDate] || null;
+  const draft = drafts[viewingDate] || null;
+  const tags = draft ? draft.tags : saved?.tags || [];
+  const text = draft ? draft.text : saved?.text || '';
+  const dirty = !!(draft && draft.dirty);
 
-  // Hydrate from saved entry whenever the date changes.
+  const setTags = (next) => onDraftChange(viewingDate, { tags: next });
+  const setText = (next) => onDraftChange(viewingDate, { text: next });
+
+  // The saved timestamp follows the entry, not the editor.
   useEffect(() => {
-    const existing = journalData[viewingDate] || null;
-    setDraftTags(existing?.tags || []);
-    setDraftText(existing?.text || '');
-    setSavedAt(existing?.savedAt || null);
-  }, [viewingDate, journalData]);
+    setSavedAt(saved?.savedAt || null);
+  }, [viewingDate, saved]);
 
   const toggleTag = (areaId) => {
-    setDraftTags((prev) =>
-      prev.includes(areaId)
-        ? prev.filter((t) => t !== areaId)
-        : [...prev, areaId]
-    );
+    const current = tags;
+    onDraftChange(viewingDate, {
+      tags: current.includes(areaId)
+        ? current.filter((t) => t !== areaId)
+        : [...current, areaId]
+    });
   };
 
   const onSave = () => {
@@ -2281,12 +2335,14 @@ function JournalView({
       // The mood selector is gone, but older entries still carry a mood and
       // the daily card and heatmap tooltip still show it — so carry the
       // stored value forward instead of erasing it on the next save.
-      mood: journalData[viewingDate]?.mood ?? null,
-      tags: draftTags,
-      text: draftText.trim(),
+      mood: saved?.mood ?? null,
+      tags,
+      text: text.trim(),
       savedAt: Date.now()
     };
     onSaveEntry(viewingDate, entry);
+    // The saved entry is the truth again, so the draft has done its job.
+    onDraftSaved(viewingDate);
     const stamp = entry.savedAt;
     setSavedAt(stamp);
     setTimeout(() => setSavedAt((v) => (v === stamp ? null : v)), 2400);
@@ -2401,6 +2457,7 @@ function JournalView({
         />
 
         <div className="journal-actions">
+          {dirty && <span className="journal-unsaved">unsaved</span>}
           <button type="button" className="save-btn" onClick={onSave}>
             Save entry
           </button>
@@ -3411,7 +3468,7 @@ function AnalyticsView({
       </section>
 
       {/* Habits */}
-      <section className="analytics-card">
+      <section className="analytics-card" id="analytics-habits">
         <header className="analytics-card-head">
           <span className="control-label">Habits</span>
           <span className="analytics-card-sub">
@@ -3490,7 +3547,7 @@ function AnalyticsView({
       </section>
 
       {/* ---- Consistency ---- */}
-      <section className="analytics-card">
+      <section className="analytics-card" id="analytics-consistency">
         <header className="analytics-card-head">
           <span className="control-label">Consistency</span>
           <span className="analytics-card-sub">
@@ -3528,7 +3585,7 @@ function AnalyticsView({
       </section>
 
       {/* Wellbeing */}
-      <section className="analytics-card">
+      <section className="analytics-card" id="analytics-wellbeing">
         <header className="analytics-card-head">
           <span className="control-label">Vibe, stress &amp; energy</span>
           <span className="analytics-card-sub">{summary.checkIns} check-ins</span>
@@ -3732,7 +3789,7 @@ function AnalyticsView({
       </section>
 
       {/* Tasks */}
-      <section className="analytics-card">
+      <section className="analytics-card" id="analytics-tasks">
         <header className="analytics-card-head">
           <span className="control-label">Tasks</span>
           <span className="analytics-card-sub">
@@ -3850,7 +3907,7 @@ function AnalyticsView({
       </section>
 
       {/* Weight */}
-      <section className="analytics-card">
+      <section className="analytics-card" id="analytics-weight">
         <header className="analytics-card-head">
           <span className="control-label">Weight</span>
           <span className="analytics-card-sub">
@@ -3999,6 +4056,7 @@ function DailyView({
   habitData,
   habits,
   journalData,
+  journalDrafts,
   viewingDate,
   setViewingDate,
   today,
@@ -4087,6 +4145,9 @@ function DailyView({
   const journalMood = journalEntry?.mood
     ? MOODS.find((m) => m.id === journalEntry.mood)
     : null;
+  // A draft has not been saved yet, so it is not in journalData -- but the
+  // card must not claim there is nothing for this day when there is.
+  const journalDraft = journalDrafts[viewingDate];
 
   // ---- Weight ------------------------------------------------------------
   // One reading per day, stored in kg regardless of display unit.
@@ -4293,6 +4354,10 @@ function DailyView({
               )}
               <p className="daily-journal-preview">{journalPreview}</p>
             </div>
+          ) : journalDraft?.dirty ? (
+            <p className="daily-journal-empty">
+              Unsaved draft — open the journal to finish it.
+            </p>
           ) : (
             <p className="daily-journal-empty">No entry for this day.</p>
           )}
